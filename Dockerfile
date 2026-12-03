@@ -1,133 +1,177 @@
-FROM rocker/r-ubuntu:20.04
+FROM rocker/r-ubuntu:24.04
 LABEL Image for basic ad-hoc bioinformatic analyses - c.a.miller@wustl.edu
 
 #add the r repository, so we get binary installs of packages, which are smaller
 #then install a bunch of utilities and r packages
 #note: bsdmainutils installed for 'column' cmd - moves to bsdmainutils in 21.04
-RUN add-apt-repository ppa:c2d4u.team/c2d4u4.0+ && \
-    apt-get update -y && apt-get install -y --no-install-recommends \
+RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries && \
+    echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99-no-sandbox && \
+    sed -i 's/^Components: main$/Components: main universe/' /etc/apt/sources.list.d/ubuntu.sources && \
+    rm -f /etc/apt/sources.list.d/cran.list && \
+    apt-get update -y && \
+    apt-get install -y --no-install-recommends \
     ack-grep \
+    build-essential \
     bzip2 \
     curl \
-    bsdmainutils \ 
+    csvkit \
+    bsdmainutils \
+    cython3 \
     dbus \
-    default-jre \
     emacs \
     emacs-goodies-el \
-    ess \
+    file \
     gawk \
     git \
     grep \
     jq \
     less \
+    libatlas3-base \
+    libbz2-dev \
+    libcurl4-gnutls-dev \
+    libfontconfig1-dev \
+    libfreetype6-dev \
+    libfribidi-dev \
+    libharfbuzz-dev \
+    libhts-dev \
+    liblzma-dev \
     libnss-sss \
-    libcurl4-openssl-dev \
+    libpng-dev \
+    libssl-dev \
+    libuv1-dev \
+    libxml2-dev \
     lsof \
     nano \
     openssh-client \
     pdftk \
-    software-properties-common \
+    perl \
+    pkg-config \
+    python3-pip \
+    python3-pyfaidx \
+    python3-pybedtools \
     tabix \
-    tree \
     tmux \
+    tree \
     rsync \
     unzip \
     wget \
     zip \
-    r-cran-biocmanager \
-    r-cran-data.table \
-    r-cran-dplyr \
-    r-cran-foreach \
-    r-cran-gridextra \
-    r-cran-hmisc \
-    r-cran-plotrix \
-    r-cran-png \
-    r-cran-rcolorbrewer \
-    r-cran-tidyverse \
-    r-cran-wesanderson \
-    r-cran-viridis \
-    python3-pip \
-    python3-numpy \
-    python3-scipy \
-    cython3 \
-    python3-pyfaidx \
-    python3-pybedtools \
-    python3-cyvcf2 \
-    python3-pandas \
-    python3-pysam \
-    python3-seaborn \
-    python3-openpyxl && \
+    zlib1g-dev && \
+    pip install --no-cache-dir --break-system-packages --ignore-installed numpy && \
+    pip install --no-cache-dir --break-system-packages cyvcf2 pysam && \
+    cd /tmp && \
+    curl -L -O https://github.com/vcftools/vcftools/releases/download/v0.1.17/vcftools-0.1.17.tar.gz && \
+    tar zxf vcftools-0.1.17.tar.gz && \
+    cd vcftools-0.1.17 && \
+    ./configure --prefix=/usr/local && \
+    make -j$(nproc) && \
+    make install && \
+    cd / && rm -rf /tmp/vcftools-0.1.17* && \
+    apt-mark manual libhts3 && \
+    apt-get purge -y build-essential libhts-dev libbz2-dev liblzma-dev zlib1g-dev && \
     apt-get autoremove -y && \
     apt-get autoclean -y && \
     rm -rf /var/lib/apt/lists/* && \
     apt-get clean
 
-# add bioconductor packages not in cran
-ADD rpackages.R /tmp/
-RUN R -f /tmp/rpackages.R && rm -r /tmp/rpackages.R
+# install ESS (Emacs Speaks Statistics) system-wide from GitHub
+RUN cd /tmp && \
+    wget https://github.com/emacs-ess/ESS/archive/refs/tags/v18.10.2.tar.gz -O ess.tar.gz && \
+    tar xzf ess.tar.gz && \
+    mkdir -p /usr/share/emacs/site-lisp/ess /etc/emacs/site-start.d && \
+    cp -r ESS-18.10.2/lisp/* /usr/share/emacs/site-lisp/ess/ && \
+    cp -r ESS-18.10.2/etc /usr/share/emacs/site-lisp/ess/etc && \
+    printf '(add-to-list '"'"'load-path "/usr/share/emacs/site-lisp/ess/")\n(require '"'"'ess-site)\n' \
+        > /etc/emacs/site-start.d/50ess-site-start.el && \
+    rm -rf /tmp/ess.tar.gz /tmp/ESS-18.10.2
 
-# install fishplot
-RUN cd /tmp/ && \
-    wget https://github.com/chrisamiller/fishplot/archive/v0.4.tar.gz && \
-    mv v0.4.tar.gz fishplot_0.4.tar.gz && \
-    R CMD INSTALL fishplot_0.4.tar.gz && \
-    cd && rm -rf /tmp/fishplot_0.4.tar.gz
+# add bioconductor packages not in cran; fishplot is bundled here so its deps are visible
+# build-essential is needed for source compilation on arm64 (P3M has no arm64 binaries for R 4.6+)
+ADD rpackages.R /tmp/
+# zlib1g-dev is purged in step 1 (needed only for vcftools build); reinstall it here
+# along with other dev headers that may have cascade-autoremoved (libfreetype6-dev
+# depends on zlib1g-dev, which pulls libpng-dev and libfontconfig1-dev with it).
+RUN echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99-no-sandbox && \
+    rm -f /etc/apt/sources.list.d/cran.list && \
+    apt-get update -y && \
+    apt-get install -y --no-install-recommends \
+        build-essential gfortran \
+        libblas-dev liblapack-dev \
+        libfontconfig1-dev libfreetype6-dev libfribidi-dev libharfbuzz-dev \
+        libjpeg-dev libpng-dev libtiff-dev zlib1g-dev && \
+    rm -rf /var/lib/apt/lists/* && \
+    wget -q https://github.com/chrisamiller/fishplot/archive/v0.4.tar.gz -O /tmp/fishplot_0.4.tar.gz && \
+    R -f /tmp/rpackages.R && \
+    rm -f /tmp/rpackages.R /tmp/fishplot_0.4.tar.gz && \
+    ( find /usr/local/lib/R/site-library -type d -name "doc"   -exec rm -rf {} + 2>/dev/null || true ) && \
+    ( find /usr/local/lib/R/site-library -type d -name "tests" -exec rm -rf {} + 2>/dev/null || true ) && \
+    apt-get purge -y build-essential gfortran \
+        libblas-dev liblapack-dev \
+        libfontconfig1-dev libfreetype6-dev libfribidi-dev libharfbuzz-dev \
+        libjpeg-dev libpng-dev libtiff-dev zlib1g-dev && \
+    apt-get autoremove -y && \
+    apt-get clean
 
 # a few python libs that weren't available through apt-get
-RUN pip install cruzdb==0.5.6 \
+# svviz has x86 SSE2 intrinsics and cannot build on arm64, so skip it there
+ARG TARGETPLATFORM
+RUN pip install --no-cache-dir --break-system-packages --ignore-installed numpy && \
+    pip install --no-cache-dir --break-system-packages \
     intervaltree_bio==1.0.1 \
-    multiqc==1.11 \
-    pyensembl==1.9.4 \
-    scikit-learn==1.0.1 \
-    svviz==1.6.2 \
-    vatools==5.0.1
+    multiqc==1.25.2 \
+    openpyxl \
+    pyensembl==2.10.1 \
+    scikit-learn==1.6.1 \
+    seaborn && \
+    if [ "$TARGETPLATFORM" = "linux/amd64" ]; then pip install --no-cache-dir --break-system-packages svviz==1.6.2; fi
 
 # grab the samtools and bcftools binaries instead of compiling
-COPY --from=quay.io/biocontainers/samtools:1.14--hb421002_0 /usr/local/bin/samtools /usr/local/bin/samtools
-COPY --from=quay.io/biocontainers/samtools:1.14--hb421002_0 /usr/local/lib/libhts.so* /usr/local/lib/libtinfow.so* /usr/local/lib/
-COPY --from=quay.io/biocontainers/bcftools:1.14--h88f3f91_0 /usr/local/bin/bcftools /usr/local/bin/bcftools
-COPY --from=quay.io/biocontainers/bcftools:1.14--h88f3f91_0 /usr/local/lib/libgsl.so* /usr/local/lib/
+COPY --from=dnalinux/samtools:1.23-sc /usr/local/bin/samtools /usr/local/bin/samtools
+RUN --mount=type=bind,from=dnalinux/samtools:1.23-sc,target=/samtools_src \
+    find /samtools_src/usr/lib -name 'libcurl-gnutls.so.4*' -exec cp -Pd {} /usr/local/lib/ \; && \
+    find /samtools_src/usr/lib -name 'libnghttp3.so.9*' -exec cp -Pd {} /usr/local/lib/ \; && \
+    find /samtools_src/usr/lib -name 'libngtcp2_crypto_gnutls.so.8*' -exec cp -Pd {} /usr/local/lib/ \; && \
+    find /samtools_src/usr/lib -name 'libngtcp2.so.16*' -exec cp -Pd {} /usr/local/lib/ \; && \
+    find /samtools_src/usr/lib -name 'libssh2.so.1*' -exec cp -Pd {} /usr/local/lib/ \; && \
+    ldconfig
+COPY --from=dnalinux/bcftools:1.21 /usr/local/bin/bcftools /usr/local/bin/bcftools
 
 # grab the bam-readcount binary instead of compiling
-COPY --from=mgibio/bam-readcount:1.0.0 /bin/bam-readcount /bin/bam-readcount/
+COPY --from=mgibio/bam-readcount:1.0.1 /bin/bam-readcount /bin/bam-readcount
 COPY bam_readcount_helper.py /usr/bin/bam_readcount_helper.py
 
 # bedtools
-RUN cd /tmp && wget https://github.com/arq5x/bedtools2/releases/download/v2.30.0/bedtools.static.binary && \
-    mv bedtools.static.binary /bin/bedtools && \
+RUN cd /tmp && wget https://github.com/arq5x/bedtools2/releases/download/v2.31.0/bedtools.static && \
+    mv bedtools.static /bin/bedtools && \
     chmod a+x /bin/bedtools
-
-# vcftools
-COPY --from=quay.io/biocontainers/vcftools:0.1.16--h9a82719_5 /usr/local/bin/vcftools /usr/local/bin/vcftools
 
 # fastqc
 RUN cd /opt && wget https://www.bioinformatics.babraham.ac.uk/projects/fastqc/fastqc_v0.11.9.zip && \
     unzip fastqc_v0.11.9.zip && \
+    chmod a+x /opt/FastQC/fastqc && \
     ln -s /opt/FastQC/fastqc /usr/local/bin/fastqc && \
     rm -f fastqc_v0.11.9.zip
 
-# gatk
-RUN cd /opt && wget https://github.com/broadinstitute/gatk/releases/download/4.2.3.0/gatk-4.2.3.0.zip && \
-    unzip gatk-4.2.3.0.zip && \
-    rm -f gatk-4.2.3.0.zip
-ENV PATH="/opt/gatk-4.2.3.0:${PATH}"
-COPY split_interval_list_helper.pl /usr/bin/split_interval_list_helper.pl
 
 # a few utilities from ucsc
-RUN mkdir -p /tmp/ucsc && \
+RUN case "$TARGETPLATFORM" in \
+      linux/amd64) UCSC_DIR=linux.x86_64 ;; \
+      *) UCSC_DIR=linux.aarch64.v492 ;; \
+    esac && \
+    mkdir -p /tmp/ucsc && \
     cd /tmp/ucsc && \
-    wget http://hgdownload.soe.ucsc.edu/admin/exe/linux.x86_64/bedGraphToBigWig http://hgdownload.soe.ucsc.edu/admin/exe/linux.x86_64/bedToBigBed http://hgdownload.soe.ucsc.edu/admin/exe/linux.x86_64/bigBedToBed http://hgdownload.soe.ucsc.edu/admin/exe/linux.x86_64/bigWigAverageOverBed http://hgdownload.soe.ucsc.edu/admin/exe/linux.x86_64/bigWigToBedGraph http://hgdownload.soe.ucsc.edu/admin/exe/linux.x86_64/wigToBigWig && \
+    wget http://hgdownload.soe.ucsc.edu/admin/exe/${UCSC_DIR}/bedGraphToBigWig \
+         http://hgdownload.soe.ucsc.edu/admin/exe/${UCSC_DIR}/bedToBigBed \
+         http://hgdownload.soe.ucsc.edu/admin/exe/${UCSC_DIR}/bigBedToBed \
+         http://hgdownload.soe.ucsc.edu/admin/exe/${UCSC_DIR}/bigWigAverageOverBed \
+         http://hgdownload.soe.ucsc.edu/admin/exe/${UCSC_DIR}/bigWigToBedGraph \
+         http://hgdownload.soe.ucsc.edu/admin/exe/${UCSC_DIR}/wigToBigWig && \
     chmod ugo+x * && \
     mv * /usr/bin/ && \
     rm -rf /tmp/ucsc
 
 # a few misc useful utilities:
 ADD utilities/* /usr/bin/
-
-#install google cloud stuff
-RUN curl -sSL https://sdk.cloud.google.com > /tmp/gcloud_installer.sh && bash /tmp/gcloud_installer.sh --install-dir=/opt/gcloud --disable-prompts && \
-    rm /tmp/gcloud_installer.sh
-ENV PATH="/opt/gcloud/google-cloud-sdk/bin:${PATH}" 
 
 #set timezone to CDT
 #LSF: Java bug that need to change the /etc/timezone.
@@ -140,7 +184,4 @@ RUN ln -sf /usr/share/zoneinfo/America/Chicago /etc/localtime && \
 RUN dbus-uuidgen >/etc/machine-id
 
 #add some aliases - updating PATH doesn't get passed through on cluster sometimes
-RUN ln -s /usr/bin/python3 /usr/bin/python && \
-    ln -s /opt/gatk-4.2.3.0/gatk /usr/bin/gatk && \
-    ln -s /opt/gcloud/google-cloud-sdk/bin/gcloud /usr/bin/gcloud && \
-    ln -s /opt/gcloud/google-cloud-sdk/bin/gsutil /usr/bin/gsutil
+RUN ln -s /usr/bin/python3 /usr/bin/python
