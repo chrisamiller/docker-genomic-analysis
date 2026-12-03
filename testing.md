@@ -137,9 +137,24 @@ Quick smoke-tests for tools that are non-trivial to have installed:
 
 ---
 
-## 7. Platform parity (arm64)
+## 7. Claude Code
 
-Re-run sections 1–5 with `--platform linux/arm64` to confirm the multi-arch build is consistent. Key differences to watch:
+Confirm the binary runs, and that it works as a non-root user with no access to `/root` (as on the cluster):
+```
+claude --version
+docker run --rm -u 1000:1000 -e HOME=/tmp chrisamiller/genomic-analysis:0.5 claude --version
+```
+Also confirm the auto-updater is disabled:
+```
+docker run --rm chrisamiller/genomic-analysis:0.5 bash -c 'echo $DISABLE_AUTOUPDATER'   # should print 1
+```
+Check how much the Claude Code layer adds to the image with `docker history chrisamiller/genomic-analysis:0.5`.
+
+---
+
+## 8. Platform parity (arm64)
+
+Re-run sections 1–5 and 7 with `--platform linux/arm64` to confirm the multi-arch build is consistent. Key differences to watch:
 - `svviz` is **not** installed on arm64 — import test should be skipped.
 - UCSC binaries use a different download path; confirm they run on arm64.
 
