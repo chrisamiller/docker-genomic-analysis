@@ -1,0 +1,6 @@
+#!/bin/sh
+cat <<'MSG'
+pdftk is not installed.  Try qpdf instead:
+pdftk cat ->  qpdf --empty --pages a.pdf b.pdf -- out.pdf
+pdftk burst -> qpdf --split-pages in.pdf out-%d.pdf
+MSG

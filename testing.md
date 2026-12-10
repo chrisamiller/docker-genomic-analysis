@@ -19,7 +19,6 @@ These are all copied from other images or downloaded as static binaries and are 
 | bam-readcount | `bam-readcount 2>&1 \| head -5` |
 | bedtools | `bedtools --version` |
 | vcftools | `vcftools --version` |
-| fastqc | `fastqc --version` |
 | tabix | `tabix --version` |
 
 ### UCSC utilities
@@ -47,23 +46,11 @@ import cyvcf2
 import pysam
 import numpy
 import intervaltree_bio
-import multiqc
 import openpyxl
-import pyensembl
 import sklearn
 import seaborn
 print('all imports OK')
 "
-```
-
-Also verify the `multiqc` CLI entry point works:
-```
-multiqc --version
-```
-
-Note: `svviz` is amd64-only; test it on the amd64 platform:
-```
-python3 -c "import svviz; print('svviz OK')"
 ```
 
 ---
@@ -114,6 +101,19 @@ message('All Bioconductor packages OK')
 Rscript -e "library(fishplot); message('fishplot OK')"
 ```
 
+### R installs inside the container
+CRAN and Bioconductor point at Posit Package Manager, so new installs should arrive as
+prebuilt binaries:
+```
+Rscript -e "install.packages('praise', lib=tempdir()); library(praise, lib.loc=tempdir()); praise()"
+```
+The install log should say `binary` and not try to compile.
+
+The build toolchain is kept, so a package with compiled code should also build from source:
+```
+Rscript -e "install.packages('Rcpp', lib=tempdir(), type='source', repos='https://cloud.r-project.org'); library(Rcpp, lib.loc=tempdir()); evalCpp('1+1')"
+```
+
 ---
 
 ## 6. General CLI utilities
@@ -125,9 +125,11 @@ Quick smoke-tests for tools that are non-trivial to have installed:
 | jq | `echo '{"a":1}' \| jq .a` → should print `1` |
 | csvkit | `csvstat --version` |
 | awk | `echo 'hello' \| awk '{print $1}'` |
-| pdftk | `pdftk --version` |
+| qpdf | `qpdf --version` |
+| pdftk (stub) | `pdftk` → prints qpdf equivalents for `cat`/`burst` |
+| no java | `which java` → prints nothing (pdftk's JRE is gone) |
 | tmux | `tmux -V` |
-| emacs | `emacs --version` |
+| emacs | `emacs --version` (should report the no-X build: `emacs-nox`) |
 | rsync | `rsync --version` |
 | wget | `wget --version` |
 | curl | `curl --version` |
@@ -155,7 +157,6 @@ Check how much the Claude Code layer adds to the image with `docker history chri
 ## 8. Platform parity (arm64)
 
 Re-run sections 1–5 and 7 with `--platform linux/arm64` to confirm the multi-arch build is consistent. Key differences to watch:
-- `svviz` is **not** installed on arm64 — import test should be skipped.
 - UCSC binaries use a different download path; confirm they run on arm64.
 
 ---

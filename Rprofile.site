@@ -1,0 +1,16 @@
+## Appended to /etc/R/Rprofile.site in the image.
+## Point CRAN and Bioconductor at Posit Package Manager (P3M), which serves prebuilt
+## Ubuntu 24.04 (noble) binaries for both amd64 and arm64. P3M only hands out binaries
+## when R identifies itself with this user agent; without it you silently get source
+## packages, which compile (slowly) with the toolchain in this image.
+local({
+    options(
+        HTTPUserAgent = sprintf("R/%s R (%s)", getRversion(),
+                                paste(getRversion(), R.version["platform"],
+                                      R.version["arch"], R.version["os"])),
+        repos = c(CRAN = "https://packagemanager.posit.co/cran/__linux__/noble/latest"),
+        BioC_mirror = "https://packagemanager.posit.co/bioconductor/__linux__/noble/latest",
+        BIOCONDUCTOR_CONFIG_FILE = "https://packagemanager.posit.co/bioconductor/__linux__/noble/latest/config.yaml",
+        timeout = max(600, getOption("timeout"))
+    )
+})

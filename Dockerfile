@@ -1,8 +1,8 @@
 FROM rocker/r-ubuntu:24.04
 LABEL Image for basic ad-hoc bioinformatic analyses - c.a.miller@wustl.edu
 
-#add the r repository, so we get binary installs of packages, which are smaller
-#then install a bunch of utilities and r packages
+#install a bunch of utilities, plus a compiler toolchain and -dev headers that stay in
+#the image so R (and python) packages can be built from source inside the container
 #note: bsdmainutils installed for 'column' cmd - moves to bsdmainutils in 21.04
 RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries && \
     echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99-no-sandbox && \
@@ -16,17 +16,18 @@ RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries && \
     curl \
     csvkit \
     bsdmainutils \
-    cython3 \
     dbus \
-    emacs \
+    emacs-nox \
     emacs-goodies-el \
     file \
+    gfortran \
     gawk \
     git \
     grep \
     jq \
     less \
     libatlas3-base \
+    libblas-dev \
     libbz2-dev \
     libcurl4-gnutls-dev \
     libfontconfig1-dev \
@@ -34,21 +35,23 @@ RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries && \
     libfribidi-dev \
     libharfbuzz-dev \
     libhts-dev \
+    libjpeg-dev \
+    liblapack-dev \
     liblzma-dev \
     libnss-sss \
     libpng-dev \
     libssl-dev \
+    libtiff-dev \
     libuv1-dev \
+    libwebp-dev \
     libxml2-dev \
     lsof \
     nano \
     openssh-client \
-    pdftk \
     perl \
     pkg-config \
     python3-pip \
-    python3-pyfaidx \
-    python3-pybedtools \
+    qpdf \
     tabix \
     tmux \
     tree \
@@ -57,8 +60,6 @@ RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries && \
     wget \
     zip \
     zlib1g-dev && \
-    pip install --no-cache-dir --break-system-packages --ignore-installed numpy && \
-    pip install --no-cache-dir --break-system-packages cyvcf2 pysam && \
     cd /tmp && \
     curl -L -O https://github.com/vcftools/vcftools/releases/download/v0.1.17/vcftools-0.1.17.tar.gz && \
     tar zxf vcftools-0.1.17.tar.gz && \
@@ -67,9 +68,6 @@ RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries && \
     make -j$(nproc) && \
     make install && \
     cd / && rm -rf /tmp/vcftools-0.1.17* && \
-    apt-mark manual libhts3 && \
-    apt-get purge -y build-essential libhts-dev libbz2-dev liblzma-dev zlib1g-dev && \
-    apt-get autoremove -y && \
     apt-get autoclean -y && \
     rm -rf /var/lib/apt/lists/* && \
     apt-get clean
@@ -85,45 +83,36 @@ RUN cd /tmp && \
         > /etc/emacs/site-start.d/50ess-site-start.el && \
     rm -rf /tmp/ess.tar.gz /tmp/ESS-18.10.2
 
-# add bioconductor packages not in cran; fishplot is bundled here so its deps are visible
-# build-essential is needed for source compilation on arm64 (P3M has no arm64 binaries for R 4.6+)
+# R packages come as prebuilt binaries from Posit Package Manager (P3M), for both amd64
+# and arm64, which is much faster than compiling. The P3M settings go in the site-wide
+# Rprofile, so install.packages()/BiocManager::install() inside the container also get
+# binaries when they exist, and fall back to compiling from source (toolchain is in layer 1).
+# fishplot is not on CRAN and installs from GitHub.
+COPY Rprofile.site /tmp/Rprofile.site.p3m
 ADD rpackages.R /tmp/
-# zlib1g-dev is purged in step 1 (needed only for vcftools build); reinstall it here
-# along with other dev headers that may have cascade-autoremoved (libfreetype6-dev
-# depends on zlib1g-dev, which pulls libpng-dev and libfontconfig1-dev with it).
-RUN echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99-no-sandbox && \
-    rm -f /etc/apt/sources.list.d/cran.list && \
-    apt-get update -y && \
-    apt-get install -y --no-install-recommends \
-        build-essential gfortran \
-        libblas-dev liblapack-dev \
-        libfontconfig1-dev libfreetype6-dev libfribidi-dev libharfbuzz-dev \
-        libjpeg-dev libpng-dev libtiff-dev zlib1g-dev && \
-    rm -rf /var/lib/apt/lists/* && \
+RUN cat /tmp/Rprofile.site.p3m >> /etc/R/Rprofile.site && \
+    rm -f /tmp/Rprofile.site.p3m && \
     wget -q https://github.com/chrisamiller/fishplot/archive/v0.4.tar.gz -O /tmp/fishplot_0.4.tar.gz && \
     R -f /tmp/rpackages.R && \
-    rm -f /tmp/rpackages.R /tmp/fishplot_0.4.tar.gz && \
+    rm -rf /tmp/rpackages.R /tmp/fishplot_0.4.tar.gz /tmp/Rtmp* && \
     ( find /usr/local/lib/R/site-library -type d -name "doc"   -exec rm -rf {} + 2>/dev/null || true ) && \
     ( find /usr/local/lib/R/site-library -type d -name "tests" -exec rm -rf {} + 2>/dev/null || true ) && \
-    apt-get purge -y build-essential gfortran \
-        libblas-dev liblapack-dev \
-        libfontconfig1-dev libfreetype6-dev libfribidi-dev libharfbuzz-dev \
-        libjpeg-dev libpng-dev libtiff-dev zlib1g-dev && \
-    apt-get autoremove -y && \
     apt-get clean
 
-# a few python libs that weren't available through apt-get
-# svviz has x86 SSE2 intrinsics and cannot build on arm64, so skip it there
+# all python libs come from pip, in one layer, so there's a single copy of each
+# (apt's python3-pybedtools used to drag in a second numpy and pysam). All of these
+# ship prebuilt wheels for amd64 and arm64, so nothing is compiled here
 ARG TARGETPLATFORM
-RUN pip install --no-cache-dir --break-system-packages --ignore-installed numpy && \
-    pip install --no-cache-dir --break-system-packages \
+RUN pip install --no-cache-dir --break-system-packages \
+    cyvcf2 \
     intervaltree_bio==1.0.1 \
-    multiqc==1.25.2 \
+    numpy \
     openpyxl \
-    pyensembl==2.10.1 \
+    pybedtools \
+    pyfaidx \
+    pysam \
     scikit-learn==1.6.1 \
-    seaborn && \
-    if [ "$TARGETPLATFORM" = "linux/amd64" ]; then pip install --no-cache-dir --break-system-packages svviz==1.6.2; fi
+    seaborn
 
 # grab the samtools and bcftools binaries instead of compiling
 COPY --from=dnalinux/samtools:1.23-sc /usr/local/bin/samtools /usr/local/bin/samtools
@@ -144,14 +133,6 @@ COPY bam_readcount_helper.py /usr/bin/bam_readcount_helper.py
 RUN cd /tmp && wget https://github.com/arq5x/bedtools2/releases/download/v2.31.0/bedtools.static && \
     mv bedtools.static /bin/bedtools && \
     chmod a+x /bin/bedtools
-
-# fastqc
-RUN cd /opt && wget https://www.bioinformatics.babraham.ac.uk/projects/fastqc/fastqc_v0.11.9.zip && \
-    unzip fastqc_v0.11.9.zip && \
-    chmod a+x /opt/FastQC/fastqc && \
-    ln -s /opt/FastQC/fastqc /usr/local/bin/fastqc && \
-    rm -f fastqc_v0.11.9.zip
-
 
 # a few utilities from ucsc
 RUN case "$TARGETPLATFORM" in \

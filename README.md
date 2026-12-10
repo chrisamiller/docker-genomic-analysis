@@ -17,11 +17,10 @@ This is great for quickly prototyping and exploring data, but don't forget that 
  - Samtools
  - BCFtools
  - VCFtools
- - pdftk
+ - qpdf (`pdftk` prints qpdf equivalents for `cat` and `burst`)
  - tabix
  - bam-readcount
  - GATK (and picard tools)
- - FastQC
  - Claude Code (sign in with `claude` or set `ANTHROPIC_API_KEY`; config lives in `$HOME/.claude`)
  - Google cloud SDK
  - R 4.11 and packages including:
@@ -45,7 +44,6 @@ This is great for quickly prototyping and exploring data, but don't forget that 
  - Python 3 and packages including:
    - numpy
    - scipy
-   - cython
    - pyfaidx
    - pybedtools
    - cyvcf2
@@ -55,9 +53,6 @@ This is great for quickly prototyping and exploring data, but don't forget that 
    - openpyxl
    - cruzdb
    - intervaltree_bio
-   - multiqc
-   - pyensembl
    - scikit-learn
-   - svviz
    - vatools
  
