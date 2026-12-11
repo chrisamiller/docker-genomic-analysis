@@ -12,6 +12,15 @@ R 4.11 and some basic packages are installed. For convenience, it can be useful 
     
 This is great for quickly prototyping and exploring data, but don't forget that if you're sharing code with others, you'll need to create a new container with the proper libraries installed so they can also use it!
 
+### Building
+One Dockerfile builds two images: the last stage adds Claude Code on top of the `base` stage,
+so the two share every other layer.
+
+    docker build --target base -t genomic-analysis:X .      # without Claude Code
+    docker build -t genomic-analysis:X-claude .             # with Claude Code
+
+Add `--platform linux/amd64,linux/arm64` (with a multi-platform builder) for multi-arch images.
+
 ### Partial list of tools:
  - Bedtools
  - Samtools
@@ -21,7 +30,7 @@ This is great for quickly prototyping and exploring data, but don't forget that 
  - tabix
  - bam-readcount
  - GATK (and picard tools)
- - Claude Code (sign in with `claude` or set `ANTHROPIC_API_KEY`; config lives in `$HOME/.claude`)
+ - Claude Code, in the `-claude` tags only (sign in with `claude` or set `ANTHROPIC_API_KEY`; config lives in `$HOME/.claude`)
  - Google cloud SDK
  - R 4.11 and packages including:
    - BioCManager

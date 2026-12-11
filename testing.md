@@ -141,6 +141,8 @@ Quick smoke-tests for tools that are non-trivial to have installed:
 
 ## 7. Claude Code
 
+These apply to the `-claude` image only. In the image without Claude (`--target base`), `which claude` should print nothing.
+
 Confirm the binary runs, and that it works as a non-root user with no access to `/root` (as on the cluster):
 ```
 claude --version

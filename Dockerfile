@@ -1,4 +1,7 @@
-FROM rocker/r-ubuntu:24.04
+# Two images from one file, as build stages:
+#   docker build --target base .   -> genomic-analysis without Claude Code
+#   docker build .                 -> genomic-analysis with Claude Code (the last stage)
+FROM rocker/r-ubuntu:24.04 AS base
 LABEL Image for basic ad-hoc bioinformatic analyses - c.a.miller@wustl.edu
 
 #install a bunch of utilities, plus a compiler toolchain and -dev headers that stay in
@@ -154,17 +157,6 @@ RUN case "$TARGETPLATFORM" in \
 # a few misc useful utilities:
 ADD utilities/* /usr/bin/
 
-# Claude Code (native binary), installed system-wide so any cluster UID can run it.
-# Kept late in the file so version bumps don't invalidate the R/Bioconductor layers.
-# Pin a release with --build-arg CLAUDE_CODE_VERSION=x.y.z for reproducible tags.
-# Auto-updates are disabled: rebuild the image to change versions.
-ARG CLAUDE_CODE_VERSION=stable
-RUN curl -fsSL https://claude.ai/install.sh | bash -s ${CLAUDE_CODE_VERSION} && \
-    cp -L /root/.local/bin/claude /usr/local/bin/claude && \
-    chmod 755 /usr/local/bin/claude && \
-    rm -rf /root/.local/bin/claude /root/.local/share/claude /root/.claude /root/.claude.json
-ENV DISABLE_AUTOUPDATER=1
-
 #set timezone to CDT
 #LSF: Java bug that need to change the /etc/timezone.
 #/etc/localtime is not enough.
@@ -177,3 +169,17 @@ RUN dbus-uuidgen >/etc/machine-id
 
 #add some aliases - updating PATH doesn't get passed through on cluster sometimes
 RUN ln -s /usr/bin/python3 /usr/bin/python
+
+
+FROM base AS claude
+# Claude Code (native binary), installed system-wide so any cluster UID can run it.
+# It's a separate stage on top of base, so the two images share every other layer, and
+# version bumps don't invalidate the R/Bioconductor layers.
+# Pin a release with --build-arg CLAUDE_CODE_VERSION=x.y.z for reproducible tags.
+# Auto-updates are disabled: rebuild the image to change versions.
+ARG CLAUDE_CODE_VERSION=stable
+RUN curl -fsSL https://claude.ai/install.sh | bash -s ${CLAUDE_CODE_VERSION} && \
+    cp -L /root/.local/bin/claude /usr/local/bin/claude && \
+    chmod 755 /usr/local/bin/claude && \
+    rm -rf /root/.local/bin/claude /root/.local/share/claude /root/.claude /root/.claude.json
+ENV DISABLE_AUTOUPDATER=1
